@@ -2,6 +2,7 @@
 #include "potoo/follow.h"
 #include "potoo/lan_engine.h"
 #include "potoo/others.h"
+#include "potoo/patch.h"
 
 #include <algorithm>
 #include <atomic>
@@ -57,6 +58,8 @@ struct Options {
 	std::string assets;
 	std::string memory;
 	std::string others;
+	std::string patch;
+	std::string patched;
 	std::string data;
 	std::string mac;
 	std::string name;
@@ -125,6 +128,8 @@ bool ReadOptions(const char *text, Options *options) {
 	options->assets = root.getStringOr("assets", "");
 	options->memory = root.getStringOr("memory", "");
 	options->others = root.getStringOr("others", "");
+	options->patch = root.getStringOr("patch", "");
+	options->patched = root.getStringOr("patched", "");
 	options->data = root.getStringOr("data", "");
 	options->mac = root.getStringOr("mac", "");
 	options->name = root.getStringOr("name", "");
@@ -138,7 +143,7 @@ bool ReadOptions(const char *text, Options *options) {
 #endif
 	options->jit = root.getBoolOr("jit", false);
 	options->settings = root.getStringOr("settings", "");
-	return !options->game.empty() && !options->assets.empty() && !options->memory.empty() && !options->data.empty();
+	return options->patch.empty() == options->patched.empty() && !options->game.empty() && !options->assets.empty() && !options->memory.empty() && !options->data.empty();
 }
 
 void Configure() {
@@ -276,14 +281,35 @@ void SavePicture() {
 	delete[] converted;
 }
 
+const char *WhyNotPatched(PotooPatchResult result) {
+	switch (result) {
+	case PotooPatchResult::WRONG_DISC: return "The patch is for another disc.";
+	case PotooPatchResult::DISC_UNREADABLE: return "The game could not be read.";
+	case PotooPatchResult::NOT_WRITTEN: return "The patched game could not be written.";
+	default: return "The patch could not be read.";
+	}
+}
+
 void Play(GraphicsContext *graphics) {
+	Path game(g_options.game);
+	if (!g_options.patch.empty()) {
+		const PotooPatchResult result = PotooPatchedDisc(game, Path(g_options.patch), Path(g_options.patched), [] { return !g_ending; });
+		if (result == PotooPatchResult::STOPPED) {
+			return;
+		}
+		if (result != PotooPatchResult::DONE) {
+			Send(POTOO_EVENT_FAILED, 0, WhyNotPatched(result));
+			return;
+		}
+		game = Path(g_options.patched);
+	}
 	CoreParameter parameter;
 	parameter.cpuCore = (CPUCore)g_Config.iCpuCore;
 	parameter.bUseVertexDecoderJit = g_options.jit;
 	parameter.gpuCore = g_Config.bSoftwareRendering ? GPUCORE_SOFTWARE : GPUCORE_METAL;
 	parameter.graphicsContext = graphics;
 	parameter.enableSound = true;
-	parameter.fileToStart = Path(g_options.game);
+	parameter.fileToStart = game;
 	parameter.nandRoot = g_Config.nandRootDirectory;
 	parameter.loadGameConfigs = false;  // The settings file is the only one.
 	parameter.headLess = graphics->GetDrawContext() == nullptr;

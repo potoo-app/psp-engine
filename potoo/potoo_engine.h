@@ -41,6 +41,8 @@ POTOO_EXPORT int32_t potoo_engine_api(void);
 //     the console's WLAN is on, and the game runs at 100% without cheats, as the others in the room do.
 //   others: a second memory stick with the player's saves of other games, which this one finds beside its own.
 //     It is only read.
+//   patch: a PPF or xdelta patch for the disc, patched: the ISO the engine writes for it and plays, ending in .iso.
+//     It is made when the game starts, and again only when the disc or the patch changed.
 //   offscreen: draw without a layer, picture: where to save the last picture when the game ends. For tests.
 // One game at a time. After ENDED the same loaded copy can start another.
 POTOO_EXPORT bool potoo_engine_start(const char *config, PotooEventCallback callback, void *context);

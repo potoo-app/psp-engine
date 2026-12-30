@@ -176,6 +176,7 @@ int main(int argc, char **argv) {
 			memory.string() + "\",\"data\":\"" + (folder / "data").string() + "\",\"offscreen\":" + (offscreen ? "true" : "false") +
 			(getenv("ROUND_SETTINGS") ? std::string(",\"settings\":\"") + getenv("ROUND_SETTINGS") + "\"" : "") +
 			(getenv("ROUND_OTHERS") ? std::string(",\"others\":\"") + getenv("ROUND_OTHERS") + "\"" : "") +
+			(getenv("ROUND_PATCH") ? std::string(",\"patch\":\"") + getenv("ROUND_PATCH") + "\",\"patched\":\"" + getenv("ROUND_PATCHED") + "\"" : "") +
 			(pictures.empty() ? "" : ",\"picture\":\"" + (pictures / ("round" + std::to_string(i) + ".png")).string() + "\"") + "}";
 		if (!start(config.c_str(), Event, nullptr)) return 1;
 		int16_t sound[960];
