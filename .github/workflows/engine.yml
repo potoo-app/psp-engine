@@ -1,0 +1,239 @@
+name: Engine
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", LICENSE, .devcontainer/**, .github/dependabot.yml]
+  pull_request:
+    paths-ignore: ["**.md", LICENSE, .devcontainer/**, .github/dependabot.yml]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+    outputs:
+      upstream: ${{ steps.plan.outputs.upstream }}
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      broken: ${{ steps.plan.outputs.broken }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      # GitHub stops a schedule after 60 days without a commit, and PPSSPP's releases can be further apart.
+      - if: github.event_name == 'schedule'
+        run: gh workflow enable engine.yml
+      - run: python3 tests/plan_test.py
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          UPSTREAM=$(gh release view -R hrydgard/ppsspp --json tagName -q .tagName)
+          RELEASES=$(gh release list --limit 200 --json tagName -q '.[].tagName')
+          ISSUES=$(gh issue list --state open --limit 200 --json title -q '.[].title')
+          export UPSTREAM RELEASES ISSUES
+          python3 .github/plan.py
+
+  linux:
+    name: rounds and ad hoc (Linux)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/checkout-ppsspp.sh "$UPSTREAM"
+        env:
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+      - name: dependencies
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev genisoimage
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: potoo-linux-${{ github.sha }}
+          restore-keys: potoo-linux-
+      - run: sudo apt-get install -y ccache
+      - run: |
+          cmake -S ppsspp -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_PPSSPP_INCLUDE="$PWD/potoo.cmake" -DHEADLESS=ON -DHEADLESS_CROSS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DUSING_X11_VULKAN=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ninja -C build-linux potoo-ppsspp potoo-rounds potoo-lan-headless potoo-reader
+      - name: reading files
+        run: python3 tests/read_test.py build-linux/potoo-reader
+      - name: how a game ends
+        run: python3 tests/ends_test.py build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets
+      - name: settings and cheats while a game runs
+        run: python3 tests/follow_test.py build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets
+      - name: what the engine does with bad calls
+        run: python3 tests/engine_test.py build-linux/lib/libpotoo-ppsspp.so ppsspp/assets
+      - name: 100 rounds
+        run: |
+          mkdir work pictures
+          ROUND_PICTURES=$PWD/pictures build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets work 100 \
+            ppsspp/pspautotests/demos/{cube,blit,morph,lights}.pbp
+          ROUND_SAME=1 build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets work 100 \
+            ppsspp/pspautotests/demos/{cube,blit,morph,lights}.pbp
+      - name: ad hoc play between two consoles
+        run: python3 tests/lan_pairs.py build-linux/potoo-lan-headless --tries 3 --verbose 6000
+      - name: the same with 40 ms each way
+        if: ${{ !cancelled() }}
+        run: python3 tests/lan_pairs.py build-linux/potoo-lan-headless --tries 3 --delay 40 --verbose 6000
+
+  apple:
+    name: rounds with Metal (iOS simulator)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/checkout-ppsspp.sh "$UPSTREAM"
+        env:
+          UPSTREAM: ${{ needs.plan.outputs.upstream }}
+      - run: brew install ninja ccache
+      - uses: actions/cache@v5
+        with:
+          path: ~/Library/Caches/ccache
+          key: potoo-apple-${{ github.sha }}
+          restore-keys: potoo-apple-
+      - name: build
+        run: |
+          for platform in SIMULATOR OS; do
+            cmake -S ppsspp -B build-$platform -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_PPSSPP_INCLUDE="$PWD/potoo.cmake" -DHEADLESS=OFF \
+              -DCMAKE_TOOLCHAIN_FILE="$PWD"/ppsspp/cmake/Toolchains/ios.cmake -DIOS_PLATFORM=$platform -DIOS_APP_STORE=ON \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            ninja -C build-$platform potoo-ppsspp potoo-rounds
+          done
+      - name: what the library shows and needs
+        if: ${{ !cancelled() }}
+        run: |
+          library=$(find build-OS -name 'libpotoo-ppsspp.dylib' -type f)
+          ls -l "$library"
+          otool -L "$library"
+          nm -gU "$library"
+          test -z "$(nm -gU "$library" | grep -v ' _potoo_engine_')"
+          test -z "$(nm -gu "$library" | grep -E '_(socket|getaddrinfo|gethostbyname|OBJC_CLASS_\$_NSURLSession)$')"
+      - name: 50 rounds
+        run: |
+          device=$(xcrun simctl create potoo com.apple.CoreSimulator.SimDeviceType.iPhone-17)
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          mkdir work pictures
+          rounds() {
+            xcrun simctl spawn "$device" \
+              "$(find $PWD/build-SIMULATOR -name potoo-rounds -type f)" "$(find $PWD/build-SIMULATOR -name 'libpotoo-ppsspp.dylib' -type f)" \
+              $PWD/ppsspp/assets $PWD/work 50 $PWD/ppsspp/pspautotests/demos/{cube,blit,morph,lights}.pbp
+          }
+          export SIMCTL_CHILD_ROUND_OFFSCREEN=1
+          SIMCTL_CHILD_ROUND_PICTURES=$PWD/pictures rounds
+          SIMCTL_CHILD_ROUND_SAME=1 rounds
+          SIMCTL_CHILD_ROUND_SAME=1 SIMCTL_CHILD_ROUND_SHARE=200 rounds
+      - name: the Mac app
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -S ppsspp -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_PPSSPP_INCLUDE="$PWD/potoo.cmake" -DHEADLESS=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ninja -C build-mac potoo-mac potoo-reader
+          test -z "$(nm -gu "$(find build-mac -name libpotoo-ppsspp.dylib -type f | head -1)" | grep -E '_(socket|getaddrinfo|gethostbyname|OBJC_CLASS_\$_NSURLSession)$')"
+          python3 tests/read_test.py "$(find build-mac -name potoo-reader -type f)"
+          app=$(find $PWD/build-mac -name PPSSPP.app -type d)
+          codesign --force --deep --sign - --options runtime --entitlements potoo/mac/PPSSPP.entitlements "$app"
+          python3 tests/app_test.py "$app" ppsspp/assets ppsspp/pspautotests/demos/{cube,blit,morph,lights}.pbp
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: what Potoo downloads
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          ./pack.sh build-mac build-OS build-SIMULATOR release "$VERSION"
+          mkdir packed
+          tar -xzf release/potoo-ppsspp.tar.gz -C packed
+          python3 tests/read_test.py packed/host/potoo-reader
+          python3 tests/app_test.py packed/mac/PPSSPP.app packed/assets ppsspp/pspautotests/demos/cube.pbp
+          ditto -x -k release/PPSSPP.xcframework.zip packed
+          for slice in packed/PPSSPP.xcframework/*/PPSSPP.framework; do
+            codesign --verify --strict "$slice"
+            test -f "$slice/assets/compat.ini"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: potoo-ppsspp
+          path: release
+          retention-days: 7
+
+  release:
+    needs: [plan, linux, apple]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: ${{ needs.plan.outputs.upstream }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: potoo-ppsspp
+          path: release
+      - name: pin what was tested
+        run: |
+          git submodule update --init --depth 1 ppsspp
+          git -C ppsspp fetch --depth 1 origin "refs/tags/$UPSTREAM:refs/tags/$UPSTREAM"
+          git -C ppsspp checkout --quiet "refs/tags/$UPSTREAM"
+          git add ppsspp
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "build: use PPSSPP $UPSTREAM"
+            git push origin HEAD:main
+          fi
+      - run: |
+          gh release create "$VERSION" release/potoo-ppsspp.tar.gz release/PPSSPP.xcframework.zip --target "$(git rev-parse HEAD)" \
+            --title "$VERSION" --notes "Built from [PPSSPP $UPSTREAM](https://github.com/hrydgard/ppsspp/releases/tag/$UPSTREAM)."
+
+  broken:
+    needs: [plan, linux, apple]
+    if: failure() && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: ${{ needs.plan.outputs.broken }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # A runner GitHub never gave us fails without a step, and the next schedule tries again.
+      - run: |
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" -q '[.jobs[].steps[]? | select(.conclusion == "failure")] | length')
+          open=$(gh issue list --state open --limit 200 --json title -q '.[].title')
+          if [ "$failed" -gt 0 ] && ! grep -qxF "$TITLE" <<< "$open"; then
+            gh issue create --title "$TITLE" --body "Potoo keeps the last good engine. $RUN has the failure. The schedule tries this release again once this issue is closed."
+          fi
