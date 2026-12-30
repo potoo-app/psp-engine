@@ -181,7 +181,13 @@ int main(int argc, char **argv) {
 		const auto started = std::chrono::steady_clock::now();
 		auto until = started + std::chrono::seconds(60);
 		long first = -1;
-		while (std::chrono::steady_clock::now() < until && !ended && !failed && !quit_itself) {
+		// It also compiles the shaders during the first frames, so a shared game goes on until enough pictures came.
+		const auto latest = started + std::chrono::seconds(60);
+		const auto goes = [&] {
+			const auto now = std::chrono::steady_clock::now();
+			return now < until || (side && first >= 0 && shared <= 10 && now < latest);
+		};
+		while (goes() && !ended && !failed && !quit_itself) {
 			if (first < 0 && frames > 0) {
 				first = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
 				until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
