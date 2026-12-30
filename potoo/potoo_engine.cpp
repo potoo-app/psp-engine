@@ -1,6 +1,7 @@
 #include "potoo/potoo_engine.h"
 #include "potoo/follow.h"
 #include "potoo/lan_engine.h"
+#include "potoo/others.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,6 +56,7 @@ struct Options {
 	std::string game;
 	std::string assets;
 	std::string memory;
+	std::string others;
 	std::string data;
 	std::string mac;
 	std::string name;
@@ -122,6 +124,7 @@ bool ReadOptions(const char *text, Options *options) {
 	options->game = root.getStringOr("game", "");
 	options->assets = root.getStringOr("assets", "");
 	options->memory = root.getStringOr("memory", "");
+	options->others = root.getStringOr("others", "");
 	options->data = root.getStringOr("data", "");
 	options->mac = root.getStringOr("mac", "");
 	options->name = root.getStringOr("name", "");
@@ -304,6 +307,9 @@ void Play(GraphicsContext *graphics) {
 	if (!PSP_IsInited()) {
 		Send(POTOO_EVENT_FAILED, 0, error.c_str());
 		return;
+	}
+	if (!g_options.others.empty()) {
+		PotooOthersStick::Mount(g_Config.memStickDirectory, Path(g_options.others));
 	}
 	Send(POTOO_EVENT_STARTED, 0, g_paramSFO.GetDiscID().c_str());
 	follower.Look();

@@ -30,17 +30,17 @@ def waits(crashes):
     ]
 
 
-def program(does):
-    """A PSP program of what `does` gives for the addresses of its two calls."""
-    code = 14 * 4
+def program(does, imports=IMPORTS):
+    """A PSP program of what `does` gives for the addresses of its calls."""
+    code = 4 * (len(does(*[0] * len(imports))) + 2)
     stubs = BASE + code
-    text = [*does(stubs, stubs + 8), 0x1000FFFF, 0]  # loops there
-    image = b"".join(struct.pack("<I", word) for word in text).ljust(code, b"\0")
-    image += struct.pack("<II", 0x03E00008, 0) * 2  # the stubs, which the loader fills
+    text = [*does(*(stubs + 8 * i for i in range(len(imports)))), 0x1000FFFF, 0]  # loops there
+    image = b"".join(struct.pack("<I", word) for word in text)
+    image += struct.pack("<II", 0x03E00008, 0) * len(imports)  # the stubs, which the loader fills
     nids = BASE + len(image)
-    image += b"".join(struct.pack("<I", nid) for _, nid in IMPORTS)
+    image += b"".join(struct.pack("<I", nid) for _, nid in imports)
     names = []
-    for name, _ in IMPORTS:
+    for name, _ in imports:
         names.append(BASE + len(image))
         image += name.encode().ljust((len(name) + 4) & ~3, b"\0")
     imports = BASE + len(image)

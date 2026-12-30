@@ -39,6 +39,8 @@ POTOO_EXPORT int32_t potoo_engine_api(void);
 //   The game's cheats, PSP/Cheats/<id>.ini on the memory stick, are followed too. Without the file cheats are off.
 //   groupServer: the address in the room that answers for the ad hoc server, "10.0.0.1". With it and a network
 //     the console's WLAN is on, and the game runs at 100% without cheats, as the others in the room do.
+//   others: a second memory stick with the player's saves of other games, which this one finds beside its own.
+//     It is only read.
 //   offscreen: draw without a layer, picture: where to save the last picture when the game ends. For tests.
 // One game at a time. After ENDED the same loaded copy can start another.
 POTOO_EXPORT bool potoo_engine_start(const char *config, PotooEventCallback callback, void *context);

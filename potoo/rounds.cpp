@@ -147,7 +147,8 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < count; i++) {
 		const std::string game = argv[5 + i % (argc - 5)];
 		const fs::path folder = work / ("round" + std::to_string(i));
-		fs::create_directories(folder / "memory");
+		const fs::path memory = getenv("ROUND_MEMORY") ? getenv("ROUND_MEMORY") : folder / "memory";
+		fs::create_directories(memory);
 		fs::create_directories(folder / "data");
 		if (!same) {
 			const fs::path copy = folder / library.filename();
@@ -172,8 +173,9 @@ int main(int argc, char **argv) {
 		if (side && !share(side, 60, Picture, &side)) return 1;
 #endif
 		const std::string config = "{\"game\":\"" + game + "\",\"assets\":\"" + argv[2] + "\",\"memory\":\"" +
-			(folder / "memory").string() + "\",\"data\":\"" + (folder / "data").string() + "\",\"offscreen\":" + (offscreen ? "true" : "false") +
+			memory.string() + "\",\"data\":\"" + (folder / "data").string() + "\",\"offscreen\":" + (offscreen ? "true" : "false") +
 			(getenv("ROUND_SETTINGS") ? std::string(",\"settings\":\"") + getenv("ROUND_SETTINGS") + "\"" : "") +
+			(getenv("ROUND_OTHERS") ? std::string(",\"others\":\"") + getenv("ROUND_OTHERS") + "\"" : "") +
 			(pictures.empty() ? "" : ",\"picture\":\"" + (pictures / ("round" + std::to_string(i) + ".png")).string() + "\"") + "}";
 		if (!start(config.c_str(), Event, nullptr)) return 1;
 		int16_t sound[960];

@@ -79,6 +79,8 @@ jobs:
         run: python3 tests/read_test.py build-linux/potoo-reader
       - name: how a game ends
         run: python3 tests/ends_test.py build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets
+      - name: saves of other games
+        run: python3 tests/others_test.py build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets
       - name: settings and cheats while a game runs
         run: python3 tests/follow_test.py build-linux/potoo-rounds build-linux/lib/libpotoo-ppsspp.so ppsspp/assets
       - name: what the engine does with bad calls
