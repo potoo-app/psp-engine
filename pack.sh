@@ -38,6 +38,8 @@ done
 install_name_tool -add_rpath @executable_path "$reader"
 codesign --force --sign - "$folder/host/libpotoo-ppsspp.dylib" "$reader"
 
+"$reader" --pairs > "$folder/assets/pairs.json"
+
 make_framework() {
 	local framework=$2/PPSSPP.framework
 	mkdir -p "$framework"

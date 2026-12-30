@@ -1,6 +1,8 @@
 // What a file is, for whoever adds it to a library: read without starting a game.
+#include <algorithm>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -14,9 +16,12 @@
 #include "Core/ELF/ParamSFO.h"
 #include "Core/FileSystems/BlockDevices.h"
 #include "Core/FileSystems/ISOFileSystem.h"
+#include "Core/HLE/proAdhocServer.h"
 #include "Core/Loaders.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/Util/PkgUnpack.h"
+
+extern std::vector<db_crosslink> crosslinks;
 
 namespace {
 
@@ -96,19 +101,49 @@ const char *Kind(IdentifiedFileType type) {
 	}
 }
 
-// An update brings a new executable for a disc, an add-on only files. A whole game sold as a package is neither.
+// A file inside a package.
+class ItemLoader : public FileLoader {
+public:
+	ItemLoader(PkgReader *package, const PkgItem &item) : package_(package), item_(item) {}
+	bool Exists() override { return true; }
+	bool IsDirectory() override { return false; }
+	s64 FileSize() override { return (s64)item_.dataSize; }
+	Path GetPath() const override { return Path(PkgItemInstallPath(item_)); }
+	size_t ReadAt(s64 position, size_t bytes, size_t count, void *data, Flags) override {
+		if (position < 0 || (u64)position >= item_.dataSize || bytes == 0) {
+			return 0;
+		}
+		count = (size_t)std::min<u64>(count, (item_.dataSize - position) / bytes);
+		return count > 0 && package_->ReadItemData(item_, position, bytes * count, (u8 *)data) ? count : 0;
+	}
+
+private:
+	PkgReader *package_;
+	const PkgItem &item_;
+};
+
+// The executable of a whole game that was sold as a package.
+const PkgItem *GameIn(const PkgInfo &info) {
+	for (const PkgItem &item : info.items) {
+		if (PkgItemInstallPath(item) == "EBOOT.PBP" && !item.IsDirectory() && item.dataSize > 0) {
+			return &item;
+		}
+	}
+	return nullptr;
+}
+
+// An update brings a new executable for a disc, an add-on only files.
 const char *PackageKind(const PkgInfo &info) {
+	if (GameIn(info)) {
+		return "game";
+	}
 	// It names a folder.
 	if (!IsSafePathComponent(info.isGameUpdate ? info.discId : info.titleId)) {
 		return "unknown";
 	}
 	bool installs = false;
 	for (const PkgItem &item : info.items) {
-		const std::string path = PkgItemInstallPath(item);
-		if (path == "EBOOT.PBP") {
-			return "unknown";
-		}
-		installs = installs || (!path.empty() && !item.IsDirectory() && item.dataSize > 0);
+		installs = installs || (!PkgItemInstallPath(item).empty() && !item.IsDirectory() && item.dataSize > 0);
 	}
 	if (!installs) {
 		return "unknown";
@@ -116,13 +151,7 @@ const char *PackageKind(const PkgInfo &info) {
 	return info.isGameUpdate ? "update" : "addon";
 }
 
-const char *DescribePackage(FileLoader *loader, json::JsonWriter *json) {
-	PkgReader reader;
-	std::string error;
-	if (!reader.Open(loader, &error)) {
-		return "unknown";
-	}
-	const PkgInfo &info = reader.Info();
+const char *DescribePackage(const PkgInfo &info, json::JsonWriter *json) {
 	const char *kind = PackageKind(info);
 	if (!strcmp(kind, "unknown")) {
 		return kind;
@@ -144,9 +173,21 @@ bool Write(const char *folder, const char *name, const std::vector<u8> &data) {
 std::string Describe(const std::string &file, const char *art) {
 	json::JsonWriter json;
 	json.begin();
+	std::unique_ptr<FileLoader> packed;
 	std::unique_ptr<FileLoader> loader(ConstructFileLoader(Path(file)));
 	std::string error;
-	const IdentifiedFileType type = loader->Exists() && !loader->IsDirectory() ? Identify_File(loader.get(), &error) : IdentifiedFileType::UNKNOWN;
+	IdentifiedFileType type = loader->Exists() && !loader->IsDirectory() ? Identify_File(loader.get(), &error) : IdentifiedFileType::UNKNOWN;
+
+	PkgReader package;
+	const bool isPackage = type == IdentifiedFileType::PSP_PKG && package.Open(loader.get(), &error);
+	const PkgItem *game = isPackage ? GameIn(package.Info()) : nullptr;
+	if (game) {
+		std::unique_ptr<FileLoader> inside(new ItemLoader(&package, *game));
+		type = Identify_File(inside.get(), &error);
+		json.writeBool("packed", true);
+		packed = std::move(loader);
+		loader = std::move(inside);
+	}
 
 	Contents contents;
 	const char *kind = Kind(type);
@@ -158,8 +199,8 @@ std::string Describe(const std::string &file, const char *art) {
 		if (!ReadPBP(loader.get(), &contents)) {
 			kind = "unknown";
 		}
-	} else if (type == IdentifiedFileType::PSP_PKG) {
-		kind = DescribePackage(loader.get(), &json);
+	} else if (isPackage && !game) {
+		kind = DescribePackage(package.Info(), &json);
 	}
 	json.writeString("kind", kind);
 
@@ -185,17 +226,34 @@ std::string Describe(const std::string &file, const char *art) {
 	return json.str();
 }
 
+int32_t Give(const std::string &text, char *out, int32_t size) {
+	if (out && (int32_t)text.size() < size) {
+		memcpy(out, text.c_str(), text.size() + 1);
+	}
+	return (int32_t)text.size();
+}
+
 }  // namespace
 
 int32_t potoo_engine_read(const char *file, const char *art, char *out, int32_t size) {
 	if (!file) {
 		return 0;
 	}
-	const std::string text = Describe(file, art);
-	if (out && (int32_t)text.size() < size) {
-		memcpy(out, text.c_str(), text.size() + 1);
+	return Give(Describe(file, art), out, size);
+}
+
+int32_t potoo_engine_pairs(char *out, int32_t size) {
+	__AdhocServerInit();
+	json::JsonWriter json;
+	json.begin();
+	std::set<std::string> known;
+	for (const db_crosslink &link : crosslinks) {
+		if (known.insert(link.id_from).second) {
+			json.writeString(link.id_from, link.id_to);
+		}
 	}
-	return (int32_t)text.size();
+	json.end();
+	return Give(json.str(), out, size);
 }
 
 int32_t potoo_engine_unpack(const char *file, const char *folder) {

@@ -4,7 +4,7 @@
 
 `potoo/potoo_engine.h` is everything Potoo sees of the library. On a Mac a game runs in an app of its own, `potoo/mac/`, which is a window, sound and controls around the same library.
 
-- **What a file is.** `potoo_engine_read` says it without starting a game, and `potoo-reader` is the same for a build host. It also unpacks a game's updates and add-ons.
+- **What a file is.** `potoo_engine_read` says it without starting a game, and `potoo-reader` is the same for a build host. It also unpacks updates, add-ons and whole games sold as a `.pkg`.
 - **One game at a time.** `potoo_engine_end` stops every thread before it returns, and the next game can start in the same loaded copy or in a fresh one. `potoo/rounds.cpp` checks both by starting and quitting games over and over.
 - **No network of its own.** `potoo/sockets.cpp` replaces the system's socket and name lookup calls inside the library. Ad hoc play goes through the room Potoo gives it, and `potoo/lan.cpp` carries PPSSPP's relay transport over that room. The Mac app reaches it over a local socket.
 - **The picture for others.** `potoo_engine_share` hands over what the game shows while a friend watches.

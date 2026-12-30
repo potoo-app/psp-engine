@@ -127,7 +127,6 @@ def main():
         assert subprocess.run([reader, "--unpack", os.path.join(folder, "addon.pkg"), os.path.join(folder, "more")], timeout=30).returncode == 0
         assert os.listdir(os.path.join(folder, "more")) == ["kites.edat"] and not os.path.exists(os.path.join(folder, "out.bin"))
         for name, bad in {
-            "game.pkg": pkg("TEST00001", {"USRDIR/CONTENT/EBOOT.PBP": (True, whole)}),
             "empty.pkg": pkg("TEST00001", {"PARAM.SFO": store}),
             "elsewhere.pkg": pkg("../../../x", {"PARAM.SFO": store, "USRDIR/CONTENT/kites.edat": (True, b"kites")}),
         }.items():
@@ -136,6 +135,17 @@ def main():
             assert subprocess.run([reader, "--unpack", os.path.join(folder, name), nothing], timeout=30).returncode == 1 and not os.path.exists(nothing), name
         assert subprocess.run([reader, "--unpack", os.path.join(folder, "EBOOT.PBP"), out], timeout=30).returncode == 1
         images += [update, addon]
+
+        packed = pkg("TEST00001", {"PARAM.SFO": store, "USRDIR/CONTENT/EBOOT.PBP": (True, whole), "USRDIR/CONTENT/more.bin": (True, b"more")})
+        said = read(write("game.pkg", packed))
+        assert said.pop("packed") is True, said
+        is_whole(said, "package")
+        assert subprocess.run([reader, "--unpack", os.path.join(folder, "game.pkg"), os.path.join(folder, "game")], timeout=30).returncode == 0
+        assert open(os.path.join(folder, "game", "EBOOT.PBP"), "rb").read() == whole and sorted(os.listdir(os.path.join(folder, "game"))) == ["EBOOT.PBP", "more.bin"]
+        images.append(packed)
+
+        pairs = json.loads(subprocess.run([reader, "--pairs"], capture_output=True, check=True, timeout=30).stdout)
+        assert pairs["ULES01408"] == pairs["NPJH50263"] == "ULUS10511" and len(pairs) > 100, len(pairs)
 
         for name in ("cube", "blit"):
             said = read(os.path.join(ROOT, "pspautotests", "demos", name + ".pbp"))

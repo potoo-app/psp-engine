@@ -83,14 +83,19 @@ POTOO_EXPORT void potoo_engine_lan_stop(void);
 // Says what a file is, as a JSON object, without starting it. Call it while no game runs.
 //   kind: disc, package (a PBP), program (a bare executable), update or addon (a PKG for a game), ps1, video or unknown.
 //   DISC_ID, TITLE, CATEGORY, DISC_VERSION, APP_VER: as the game's PARAM.SFO has them, where it does.
+//   packed: a whole game inside a PKG, of which everything else here is said. potoo_engine_unpack takes it out as EBOOT.PBP.
 //   titles: its names by the console's language number. icon, picture: whether it brings these.
 // The pictures are written to the folder art as icon.png and picture.png, when art isn't null. Returns the
 // length of the text, which is in out if that is less than size. icon and picture are false when the
 // file could not be written.
 POTOO_EXPORT int32_t potoo_engine_read(const char *file, const char *art, char *out, int32_t size);
 
-// Writes the files an update or add-on puts into its game's folder on the memory stick. Returns 0 when all are there.
+// Writes the files an update, add-on or packed game puts into its folder on the memory stick. Returns 0 when all are there.
 POTOO_EXPORT int32_t potoo_engine_unpack(const char *file, const char *folder);
+
+// The regional versions of games that can play together, as a JSON object: the disc id of one and the id it meets
+// the others under. Returns the length of the text like potoo_engine_read.
+POTOO_EXPORT int32_t potoo_engine_pairs(char *out, int32_t size);
 
 // Stops the game, joins every thread and frees everything, then sends ENDED.
 POTOO_EXPORT void potoo_engine_end(void);
