@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "potoo/potoo_engine.h"
+#include "potoo/stick.h"
 
 #include "Common/Data/Encoding/Utf8.h"
 #include "Common/Data/Format/JSONWriter.h"
@@ -45,6 +46,19 @@ std::vector<u8> ReadFromDisc(ISOFileSystem &disc, const char *name) {
 	data.resize(disc.ReadFile(handle, data.data(), info.size));
 	disc.CloseFile(handle);
 	return data;
+}
+
+// The PARAM.SFO of a PBP that is in memory whole or by its beginning.
+std::vector<u8> AboutPBP(const std::vector<u8> &pbp) {
+	u32 offsets[2];  // Of the PARAM.SFO and of what comes after it.
+	if (pbp.size() < 16 || memcmp(pbp.data(), "\0PBP", 4)) {
+		return {};
+	}
+	memcpy(offsets, pbp.data() + 8, sizeof(offsets));
+	if (offsets[0] > offsets[1] || offsets[1] > pbp.size()) {
+		return {};
+	}
+	return std::vector<u8>(pbp.begin() + offsets[0], pbp.begin() + offsets[1]);
 }
 
 std::vector<u8> ReadFromPBP(const PBPReader &pbp, PBPSubFile part) {
@@ -165,6 +179,20 @@ const char *DescribePackage(const PkgInfo &info, json::JsonWriter *json) {
 	return kind;
 }
 
+const char *DescribeStick(StickFolder &stick, json::JsonWriter *json) {
+	json->writeString("DISC_ID", stick.DiscID());
+	ParamSFOData about;
+	const std::vector<u8> sfo = AboutPBP(stick.Read(stick.IsUpdate() ? "PBOOT.PBP" : "PARAM.PBP", LARGEST_PART * 4));
+	const bool knows = !sfo.empty() && about.ReadSFO(sfo);
+	for (const char *key : {"DISC_VERSION", "APP_VER"}) {
+		if (knows && stick.IsUpdate() && about.HasKey(key)) {
+			json->writeString(key, ReplaceInvalidUTF8(about.GetValueString(key)));
+		}
+	}
+	json->writeString("TITLE", ReplaceInvalidUTF8(knows && about.HasKey("TITLE") ? about.GetValueString("TITLE") : stick.FirstName()));
+	return stick.IsUpdate() ? "update" : "addon";
+}
+
 // Whether there is such a picture, and in the folder if one is given.
 bool Write(const char *folder, const char *name, const std::vector<u8> &data) {
 	return !data.empty() && (!folder || File::WriteDataToFile(false, data.data(), data.size(), Path(std::string(folder)) / name));
@@ -201,6 +229,11 @@ std::string Describe(const std::string &file, const char *art) {
 		}
 	} else if (isPackage && !game) {
 		kind = DescribePackage(package.Info(), &json);
+	} else if (type == IdentifiedFileType::ARCHIVE_ZIP) {
+		StickFolder stick{Path(file)};
+		if (stick.IsValid()) {
+			kind = DescribeStick(stick, &json);
+		}
 	}
 	json.writeString("kind", kind);
 
@@ -261,7 +294,10 @@ int32_t potoo_engine_unpack(const char *file, const char *folder) {
 		return 1;
 	}
 	std::unique_ptr<FileLoader> loader(ConstructFileLoader(Path(std::string(file))));
-	PkgReader reader;
 	std::string error;
+	if (loader->Exists() && Identify_File(loader.get(), &error) == IdentifiedFileType::ARCHIVE_ZIP) {
+		return StickFolder(Path(std::string(file))).WriteTo(Path(std::string(folder))) ? 0 : 1;
+	}
+	PkgReader reader;
 	return loader->Exists() && reader.Open(loader.get(), &error) && strcmp(PackageKind(reader.Info()), "unknown") && InstallPkg(reader, Path(std::string(folder)), nullptr, &error) ? 0 : 1;
 }

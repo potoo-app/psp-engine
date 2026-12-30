@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks what potoo-reader says about packages, discs and damaged files. Discs need genisoimage or xorrisofs, and pkgs openssl.
+"""Checks what potoo-reader says about packages, discs, zips and damaged files. Discs need genisoimage or xorrisofs, and pkgs openssl.
 
 read_test.py READER
 """
@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ppsspp")
 ICON = b"\x89PNG\r\n\x1a\nicon"
@@ -144,6 +145,28 @@ def main():
         assert open(os.path.join(folder, "game", "EBOOT.PBP"), "rb").read() == whole and sorted(os.listdir(os.path.join(folder, "game"))) == ["EBOOT.PBP", "more.bin"]
         images.append(packed)
 
+        def stick(name, files):
+            with zipfile.ZipFile(os.path.join(folder, name), "w", zipfile.ZIP_DEFLATED) as made:
+                for path, data in files.items():
+                    made.writestr(path, data)
+            return os.path.join(folder, name)
+
+        kites = pbp(sfo({"TITLE": "Paper Kites", "CATEGORY": "PP"}))
+        added = {"TEST00001/KITES/PARAM.PBP": kites, "TEST00001/KITES/kites.edat": b"kites", "TEST00001/EBOOT.PBP": whole,
+                 "TEST00001/../../out.bin": b"x", "TEST00001/.DS_Store": b"x", "__MACOSX/TEST00001/._KITES": b"x", "notes.txt": b"x"}
+        said = read(stick("addon.zip", added))
+        assert said["kind"] == "addon" and said["DISC_ID"] == "TEST00001" and said["TITLE"] == "Paper Kites", said
+        assert subprocess.run([reader, "--unpack", os.path.join(folder, "addon.zip"), os.path.join(folder, "added")], timeout=30).returncode == 0
+        assert os.listdir(os.path.join(folder, "added")) == ["KITES"] and open(os.path.join(folder, "added/KITES/kites.edat"), "rb").read() == b"kites"
+        assert not os.path.exists(os.path.join(folder, "out.bin"))
+        said = read(stick("update.zip", {"PSP/GAME/" + name: data for name, data in added.items()} | {"PSP/GAME/TEST00001/PBOOT.PBP": patch}))
+        assert said["kind"] == "update" and said["APP_VER"] == "01.03" and said["TITLE"] == "Kite Lantern", said
+        images += [open(os.path.join(folder, name), "rb").read() for name in ("addon.zip", "update.zip")]
+        for name, files in {"game.zip": {"TEST00001/EBOOT.PBP": whole}, "two.zip": {"TEST00001/a": b"a", "TEST00002/a": b"a"}, "other.zip": {"a/b": b"b"}}.items():
+            said = read(stick(name, files))
+            assert said["kind"] == "unknown" and "DISC_ID" not in said, (name, said)
+            assert subprocess.run([reader, "--unpack", os.path.join(folder, name), os.path.join(folder, "nothing")], timeout=30).returncode == 1, name
+
         pairs = json.loads(subprocess.run([reader, "--pairs"], capture_output=True, check=True, timeout=30).stdout)
         assert pairs["ULES01408"] == pairs["NPJH50263"] == "ULUS10511" and len(pairs) > 100, len(pairs)
 
@@ -160,7 +183,7 @@ def main():
             data = bytearray(chance.choice(images))
             for _ in range(chance.randrange(1, 40)):
                 data[chance.randrange(len(data))] = chance.randrange(256)
-            read(write("damaged%d" % (number % 2) + chance.choice((".iso", ".pbp", ".cso", ".pkg")), bytes(data[:chance.randrange(1, len(data))])))
+            read(write("damaged%d" % (number % 2) + chance.choice((".iso", ".pbp", ".cso", ".pkg", ".zip")), bytes(data[:chance.randrange(1, len(data))])))
     print("reader: good" if maker else "reader: good, discs not checked")
 
 

@@ -81,7 +81,7 @@ POTOO_EXPORT void potoo_engine_lan_closed(uint32_t stream);
 POTOO_EXPORT void potoo_engine_lan_stop(void);
 
 // Says what a file is, as a JSON object, without starting it. Call it while no game runs.
-//   kind: disc, package (a PBP), program (a bare executable), update or addon (a PKG for a game), ps1, video or unknown.
+//   kind: disc, package (a PBP), program (a bare executable), update or addon (a PKG for a game, or a zip of its folder off a memory stick), ps1, video or unknown.
 //   DISC_ID, TITLE, CATEGORY, DISC_VERSION, APP_VER: as the game's PARAM.SFO has them, where it does.
 //   packed: a whole game inside a PKG, of which everything else here is said. potoo_engine_unpack takes it out as EBOOT.PBP.
 //   titles: its names by the console's language number. icon, picture: whether it brings these.

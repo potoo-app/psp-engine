@@ -2,7 +2,7 @@
 
 # Only the engine's own calls are visible. Anything else the loader could share between two copies
 # of this library in one process would keep state from the last game.
-add_library(potoo-ppsspp SHARED ${POTOO_ENGINE}/potoo/potoo_engine.cpp ${POTOO_ENGINE}/potoo/potoo_engine.h ${POTOO_ENGINE}/potoo/follow.cpp ${POTOO_ENGINE}/potoo/follow.h ${POTOO_ENGINE}/potoo/read.cpp ${POTOO_ENGINE}/potoo/lan.cpp ${POTOO_ENGINE}/potoo/lan.h ${POTOO_ENGINE}/potoo/lan_engine.h ${POTOO_ENGINE}/potoo/sockets.cpp)
+add_library(potoo-ppsspp SHARED ${POTOO_ENGINE}/potoo/potoo_engine.cpp ${POTOO_ENGINE}/potoo/potoo_engine.h ${POTOO_ENGINE}/potoo/follow.cpp ${POTOO_ENGINE}/potoo/follow.h ${POTOO_ENGINE}/potoo/read.cpp ${POTOO_ENGINE}/potoo/stick.cpp ${POTOO_ENGINE}/potoo/stick.h ${POTOO_ENGINE}/potoo/lan.cpp ${POTOO_ENGINE}/potoo/lan.h ${POTOO_ENGINE}/potoo/lan_engine.h ${POTOO_ENGINE}/potoo/sockets.cpp)
 target_include_directories(potoo-ppsspp PRIVATE ${CMAKE_SOURCE_DIR} ${POTOO_ENGINE})
 target_link_libraries(potoo-ppsspp PRIVATE Core ${CMAKE_THREAD_LIBS_INIT})
 if(APPLE)
